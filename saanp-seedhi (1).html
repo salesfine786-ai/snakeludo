@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Saanp Seedhi</title>
+<meta name="claude:search" content="Saanp Seedhi is a snakes and ladders board game with sound, in Roman Urdu. Play against the computer or a friend by rolling the dice.">
+<style>
+:root{box-sizing:border-box;--bg:#fff7e0;--ink:#2b2150;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1d1736;--ink:#f5efff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1d1736;--ink:#f5efff;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;text-align:center;padding:12px}
+h1{font-size:30px;font-weight:900}
+main{max-width:440px;margin:auto;display:grid;gap:12px}
+svg{width:100%;display:block;border:4px solid var(--ink);border-radius:8px}
+.row{display:flex;gap:8px;justify-content:center;align-items:center}
+button{border:2px solid var(--ink);border-radius:10px;background:transparent;color:var(--ink);font:700 15px system-ui;padding:9px 12px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#roll{width:92px;height:92px;font-size:56px;font-weight:900;line-height:1;padding:0;background:#ffd23f;color:#2b2150}
+#roll:disabled{opacity:.5}
+#msg{font-weight:700;min-height:3em}
+.tk{transition:cx .2s,cy .2s}
+</style>
+</head>
+<body>
+<main>
+  <h1>Saanp Seedhi</h1>
+  <div class="row">
+    <button id="cpu" aria-pressed="true">Computer se</button>
+    <button id="two" aria-pressed="false">2 players</button>
+    <button id="snd" aria-pressed="true">Sound</button>
+    <button id="new">Nayi game</button>
+  </div>
+  <svg id="board" viewBox="0 0 400 400" aria-label="Board"></svg>
+  <p id="msg" aria-live="polite"></p>
+  <div class="row"><button id="roll" aria-label="Dice phenken">6</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const ladders={4:25,13:46,33:49,42:63,50:69,62:81,74:92};
+const snakes={27:5,40:3,43:18,54:31,66:45,89:53,95:72,99:41};
+const xy=n=>{const i=n-1,r=i/10|0,c=r%2?9-i%10:i%10;return[c*40+20,380-r*40]};
+let h='';
+const colors=['#ffadad','#ffd6a5','#fdffb6','#caffbf','#a0c4ff'];
+for(let n=1;n<=100;n++){const[a,b]=xy(n);h+=`<rect x="${a-20}" y="${b-20}" width="40" height="40" fill="${colors[n%5]}"/><text x="${a-17}" y="${b-8}" font-size="10" fill="#2b2150">${n}</text>`}
+for(const[f,t]of Object.entries(ladders)){const[a,b]=xy(+f),[c,d]=xy(t),l=Math.hypot(c-a,d-b),ox=-(d-b)/l*7,oy=(c-a)/l*7;
+  h+=`<g stroke="#8d5524" stroke-width="4"><path d="M${a+ox} ${b+oy}L${c+ox} ${d+oy}M${a-ox} ${b-oy}L${c-ox} ${d-oy}"/>`;
+  for(let k=1;k<l/14;k++){const p=k*14/l,x=a+(c-a)*p,y=b+(d-b)*p;h+=`<path d="M${x+ox} ${y+oy}L${x-ox} ${y-oy}"/>`}h+='</g>'}
+Object.entries(snakes).forEach(([f,t],i)=>{const[a,b]=xy(+f),[c,d]=xy(t),col=['#2a9d4b','#d62872','#6a3fc4'][i%3];
+  h+=`<path d="M${a} ${b}C${a+50} ${b+(d-b)/3} ${c-50} ${b+(d-b)*2/3} ${c} ${d}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" opacity=".85"/><circle cx="${a}" cy="${b}" r="9" fill="${col}"/><circle cx="${a-3}" cy="${b-2}" r="2" fill="#fff"/><circle cx="${a+3}" cy="${b-2}" r="2" fill="#fff"/>`});
+h+='<circle class="tk" id="p0" r="10" fill="#e10600" stroke="#fff" stroke-width="3"/><circle class="tk" id="p1" r="10" fill="#0057e7" stroke="#fff" stroke-width="3"/>';
+$('board').innerHTML=h;
+
+let ac,sound=true,vsCpu=true,pos=[0,0],turn=0,busy=false,game=0;
+function beep(f,dur=.1,end=f,type='square',at=0){
+  if(!sound||!ac)return;
+  const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+dur);
+  g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const name=p=>vsCpu?(p?'Computer':'Aap'):'Player '+(p+1);
+function draw(){pos.forEach((n,p)=>{const[a,b]=n?xy(n):[20,380];$('p'+p).setAttribute('cx',a+(p?7:-7));$('p'+p).setAttribute('cy',b+4)})}
+function reset(){game++;pos=[0,0];turn=0;busy=false;$('roll').disabled=false;draw();$('msg').textContent=name(0)+' (laal goti): dice dabayen'}
+async function play(){
+  if(busy)return;
+  busy=true;$('roll').disabled=true;
+  const g=game,p=turn;
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  let d;
+  for(let i=0;i<8;i++){d=1+Math.random()*6|0;$('roll').textContent=d;beep(200+d*60,.04);await wait(70);if(g!==game)return}
+  let text=name(p)+': '+d+' aaya. ';
+  if(pos[p]+d>100)text+='100 ke liye poora number chahiye.';
+  else{
+    for(let i=0;i<d;i++){pos[p]++;draw();beep(500,.07,700,'sine');await wait(220);if(g!==game)return}
+    const up=ladders[pos[p]],down=snakes[pos[p]];
+    if(up||down){
+      if(up){text+='Seedhi mil gayi!';[523,659,784,1047].forEach((f,i)=>beep(f,.12,f,'triangle',i*.1))}
+      else{text+='Saanp ne kaat liya!';beep(700,.7,80,'sawtooth')}
+      await wait(500);if(g!==game)return;
+      pos[p]=up||down;draw();await wait(400);if(g!==game)return;
+    }
+  }
+  if(pos[p]===100){
+    $('msg').textContent=''+name(p)+' jeet gaye!';
+    [523,523,523,784,659,784,1047].forEach((f,i)=>beep(f,.18,f,'square',i*.15));
+    return;
+  }
+  if(d===6)text+=' 6 par dobara baari.';else turn=1-p;
+  $('msg').textContent=text+' Ab baari: '+name(turn);
+  busy=false;
+  if(vsCpu&&turn){await wait(900);if(g===game&&!busy)play()}
+  else $('roll').disabled=false;
+}
+$('roll').onclick=play;
+$('new').onclick=reset;
+for(const id of['cpu','two'])$(id).onclick=()=>{vsCpu=id==='cpu';$('cpu').setAttribute('aria-pressed',vsCpu);$('two').setAttribute('aria-pressed',!vsCpu);reset()};
+$('snd').onclick=()=>{sound=!sound;$('snd').setAttribute('aria-pressed',sound)};
+reset();
+</script>
+</body>
+</html>
